@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Editor LaTeX</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="vendor/cm/codemirror.css">
+<link rel="stylesheet" href="vendor/cm/dialog.css">
+<link rel="stylesheet" href="vendor/cm/show-hint.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--panel:light-dark(#fff,#1c1e21);--ink:light-dark(#111214,#eceef0);--dim:light-dark(#5a5f66,#a0a6ad);--line:light-dark(#cfd2d6,#33373c);--hot:#ff4f00;--hotink:light-dark(#b93a00,#ff8a52);--sel:light-dark(#dfe2e6,#2b2f34);--desk:light-dark(#c9ccd1,#0d0e10);
+--sans:Geist,system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 var(--sans);display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--hot);outline-offset:1px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{background:#000;color:#fff;display:flex;align-items:center;gap:8px;padding:8px 12px;flex-wrap:wrap}
+header h1{font-size:15px;font-weight:600;margin:0}
+header button,header select,header label.sw{height:36px;border:1px solid #3d4147;background:#17181a;color:#fff;border-radius:6px;padding:0 12px;font-size:14px;white-space:nowrap;display:inline-flex;align-items:center;gap:8px}
+header button:hover,header select:hover{background:#2a2d31}
+header select{padding:0 8px;max-width:220px;text-overflow:ellipsis}
+header .go{background:var(--hot);border-color:var(--hot);color:#000;font-weight:600}
+header .go:hover{background:#ff6d2b}
+header .go:disabled{opacity:.45;cursor:default}
+header .gap{flex:1}
+label.sw input{accent-color:var(--hot);width:16px;height:16px;margin:0}
+#state{font-size:14px;display:inline-flex;align-items:center;gap:8px;min-width:150px}
+#state i{width:10px;height:10px;border-radius:50%;background:#7d838b;flex:none}
+#state.ok i{background:#fff}#state.busy i{background:var(--hot);animation:p 1s infinite alternate}#state.bad i{background:#ff3b30}
+@keyframes p{to{opacity:.3}}
+#tabs{display:none}
+#bar{position:absolute;left:0;top:0;height:3px;background:var(--hot);width:0;transition:width .2s;z-index:5}
+@media(max-width:860px){header{gap:6px;padding:6px 8px}header h1,header .gap,header label.sw,header #engine,header #run{display:none}header button,header select{height:44px;font-size:15px;padding:0 10px}#proj{flex:1;width:60px}#state{order:9;flex:1;min-width:120px;overflow:hidden;white-space:nowrap}
+#tabs{display:flex;order:10;gap:4px}#tabs button[aria-pressed=true]{background:#fff;color:#000}}
+.wide{display:none}
+@media(min-width:600px) and (max-width:860px){#tabs [data-v=pdf]{display:none}.wide{display:inline}}
+</style>
+<header>
+  <h1>Editor LaTeX</h1>
+  <select id="proj" aria-label="Proyecto abierto"></select>
+  <button id="imp">Importar zip</button>
+  <button id="more" aria-haspopup="dialog">Proyecto…</button>
+  <span class="gap"></span>
+  <span id="state" role="status"><i></i><span id="stateText">Cargando el editor…</span></span>
+  <select id="engine" aria-label="Compilador"><option value="auto">Compilador: auto</option><option value="pdflatex">pdfLaTeX</option><option value="xelatex">XeLaTeX</option><option value="lualatex">LuaLaTeX</option></select>
+  <label class="sw"><input type="checkbox" id="live" checked>Tiempo real</label>
+  <button id="run" title="Ctrl+S o Ctrl+Intro">Compilar</button>
+  <button id="pdfdl" class="go" disabled>Descargar PDF</button>
+  <div id="tabs"><button data-v="files" aria-pressed="false">Archivos</button><button data-v="edit" aria-pressed="true">Texto<span class="wide">y PDF</span></button><button data-v="pdf" aria-pressed="false">PDF</button></div>
+</header>
+<style>
+main{display:grid;grid-template-columns:220px minmax(0,1fr) 6px minmax(0,1fr);grid-template-rows:minmax(0,1fr);position:relative}
+#files{background:var(--bg);border-right:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden}
+#files .top{display:flex;gap:6px;padding:10px}
+#files .top button{flex:1;height:34px;border:1px solid var(--line);background:var(--panel);border-radius:6px;font-size:14px;padding:0 6px}
+#files .top button:hover{background:var(--sel)}
+#tree{overflow:auto;flex:1;padding:0 6px 10px;margin:0;list-style:none;font-size:14px}
+#tree li{display:flex;align-items:center;border-radius:6px}
+#tree li.dir{color:var(--dim);padding:6px 6px 2px;font-weight:500}
+#tree li.f:hover{background:var(--sel)}
+#tree li[aria-current=true]{background:var(--panel);box-shadow:inset 0 0 0 1px var(--line);font-weight:500}
+#tree .n{flex:1;text-align:left;border:0;background:none;padding:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-height:32px}
+#tree .m{color:var(--hotink);font-size:13px;font-weight:500;padding-right:4px}
+#tree .o{border:0;background:none;width:30px;height:32px;border-radius:6px;opacity:0;font-size:18px;line-height:1}
+#tree li:hover .o,#tree .o:focus-visible,#tree li[aria-current=true] .o{opacity:1}
+#save{padding:10px 12px;border-top:1px solid var(--line);font-size:13px;color:var(--dim)}
+#save b{color:var(--ink);font-weight:500}#save.warn b{color:var(--hotink)}
+#edit{display:grid;grid-template-rows:minmax(0,1fr) auto;background:var(--panel);position:relative}
+#cm{height:100%;overflow:hidden}
+.CodeMirror{height:100%;font:14px/1.6 var(--mono);background:var(--panel);color:var(--ink)}
+.CodeMirror :focus-visible{outline:0}
+.CodeMirror-gutters{background:var(--panel);border-right:1px solid var(--line)}
+.CodeMirror-linenumber{color:var(--dim)}
+.CodeMirror-cursor{border-left:2px solid var(--hot)}
+.CodeMirror-selected,.CodeMirror-focused .CodeMirror-selected{background:light-dark(#ffd9c7,#5a2a12)}
+.CodeMirror-activeline-background{background:light-dark(#f4f5f6,#24272b)}
+.cm-s-default .cm-tag,.cm-s-default .cm-keyword{color:var(--hotink)}
+.cm-s-default .cm-bracket{color:var(--dim)}
+.cm-s-default .cm-comment{color:light-dark(#6b7178,#8c939b);font-style:italic}
+.cm-s-default .cm-variable-2,.cm-s-default .cm-number,.cm-s-default .cm-string{color:light-dark(#5b2a86,#c9a6ee)}
+.cm-s-default .cm-atom{color:light-dark(#0b5d7a,#7fd0ec)}
+.cm-s-default .cm-error{color:inherit}
+div.CodeMirror span.CodeMirror-matchingbracket{color:inherit;background:light-dark(#ffd2bd,#6b3114)}
+.badline{background:light-dark(#ffe3e0,#4a1d1a)}
+.CodeMirror-dialog{background:var(--bg);color:var(--ink);padding:8px 12px}.CodeMirror-dialog input{border:1px solid var(--line);background:var(--panel);border-radius:4px;padding:4px 8px;width:14em}
+.CodeMirror-hints{background:var(--panel);border-color:var(--line);font:14px var(--mono);z-index:20}.CodeMirror-hint{color:var(--ink);padding:4px 8px}li.CodeMirror-hint-active{background:var(--hot);color:#000}
+#pic{position:absolute;inset:0;background:var(--panel);display:grid;place-items:center;padding:24px;overflow:auto;text-align:center;z-index:3}
+#pic img{max-width:100%;max-height:70vh}
+#log{border-top:1px solid var(--line);background:var(--bg);max-height:42vh;display:grid;grid-template-rows:auto minmax(0,1fr)}
+#log .h{display:flex;align-items:center;gap:8px;padding:6px 12px;font-size:14px}
+#log .h button{border:1px solid var(--line);background:var(--panel);border-radius:6px;height:30px;padding:0 10px;font-size:13px}
+#log .h span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#probs{overflow:auto;margin:0;padding:0 6px 8px;list-style:none;font-size:14px}
+#probs button{display:block;width:100%;text-align:left;border:0;background:none;border-radius:6px;padding:6px}
+#probs button:hover{background:var(--sel)}
+#probs b{color:light-dark(#c01c10,#ff8a80);font-weight:600}#probs .w b{color:var(--hotink)}
+#probs small{display:block;color:var(--dim);font-size:13px;overflow-wrap:anywhere}
+#raw{overflow:auto;margin:0;padding:8px 12px;font:13px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+#grip{background:var(--line);cursor:col-resize;touch-action:none}#grip:hover{background:var(--hot)}
+#pdf{background:var(--desk);display:grid;grid-template-rows:auto minmax(0,1fr);position:relative}
+#pdf .t{display:flex;align-items:center;gap:6px;padding:6px 10px;background:var(--bg);border-bottom:1px solid var(--line);font-size:14px}
+#pdf .t button{border:1px solid var(--line);background:var(--panel);border-radius:6px;height:30px;min-width:32px;padding:0 8px;font-size:14px}
+#pdf .t span{flex:1;text-align:center;color:var(--dim)}
+#pages{overflow:auto;padding:16px;text-align:center}
+.pg{background:#fff;margin:0 auto 16px;position:relative;box-shadow:0 1px 4px #0005}
+.pg canvas{position:absolute;inset:0;width:100%;height:100%}
+.pg .mark{position:absolute;left:0;right:0;height:18px;background:#ff4f0044;animation:f 1.6s forwards}@keyframes f{to{opacity:0}}
+#empty{position:absolute;inset:50px 0 0;display:grid;place-content:center;gap:8px;padding:24px;text-align:center;color:var(--ink)}
+#empty strong{font-size:20px;font-weight:600}
+#drop{position:absolute;inset:0;background:#000c;color:#fff;display:grid;place-items:center;font-size:28px;font-weight:600;z-index:30;pointer-events:none}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}#grip{display:none}main>section,main>nav{display:none!important}main[data-v=files]>#files{display:flex!important}main[data-v=edit]>#edit,main[data-v=pdf]>#pdf{display:grid!important}
+#tree .n,#tree .o{min-height:44px;opacity:1;font-size:16px}.CodeMirror{font-size:16px}#files .top button,#pdf .t button,#log .h button{height:44px;font-size:16px}#pages{padding:8px}}
+@media(min-width:600px) and (max-width:860px){main:not([data-v=files]){grid-template-columns:minmax(0,1fr) minmax(0,1fr)}main:not([data-v=files])>#edit,main:not([data-v=files])>#pdf{display:grid!important}#pdf{border-left:1px solid var(--line)}.CodeMirror{font-size:14px}}
+</style>
+<main data-v="edit">
+  <div id="bar"></div>
+  <nav id="files" aria-label="Archivos del proyecto">
+    <div class="top"><button id="newf">Nuevo</button><button id="upf">Subir</button></div>
+    <ul id="tree"></ul>
+    <div id="save"></div>
+  </nav>
+  <section id="edit" aria-label="Texto LaTeX">
+    <div id="cm"></div>
+    <div id="pic" hidden></div>
+    <div id="log"><div class="h"><span id="sum">Sin compilar todavía</span><button id="fwd" title="Ir en el PDF a la línea del cursor">Ver en el PDF</button><button id="rawb" aria-pressed="false">Registro</button></div><ul id="probs"></ul><pre id="raw" hidden></pre></div>
+  </section>
+  <div id="grip" role="separator" aria-orientation="vertical" aria-label="Cambiar el ancho"></div>
+  <section id="pdf" aria-label="PDF">
+    <div class="t"><button id="zo" aria-label="Alejar">−</button><button id="zf">Ajustar</button><button id="zi" aria-label="Acercar">+</button><span id="pn"></span></div>
+    <div id="pages" tabindex="0"></div>
+    <div id="empty"><strong id="emptyT">Preparando LaTeX…</strong><span id="emptyS">La primera vez descarga unos 20 MB. Después abre mucho más rápido.</span></div>
+  </section>
+  <div id="drop" hidden>Suelta aquí el zip o los archivos</div>
+</main>
+<style>
+dialog{border:0;border-radius:10px;background:var(--panel);color:var(--ink);padding:20px;width:min(440px,calc(100vw - 32px));box-shadow:0 10px 50px #0008}
+dialog::backdrop{background:#0009}
+dialog h2{font-size:20px;line-height:1.2;margin:0 0 8px;font-weight:600}dialog p{margin:0 0 14px;color:var(--dim)}
+dialog input{width:100%;height:44px;border:1px solid var(--line);border-radius:6px;background:var(--bg);padding:0 12px;font-size:16px;margin-bottom:14px}
+dialog .b{display:flex;gap:8px;flex-wrap:wrap}dialog .b.v{flex-direction:column}
+dialog .b button{height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--line);background:var(--bg);font-size:15px;text-align:left}
+dialog .b button:hover{background:var(--sel)}dialog .b .go{background:var(--hot);border-color:var(--hot);color:#000;font-weight:600}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#000;color:#fff;border:1px solid #444;border-radius:8px;padding:12px 16px;max-width:min(560px,calc(100vw - 24px));z-index:40;font-size:15px}
+</style>
+<dialog id="dlg"><h2></h2><p></p><input hidden><div class="b"></div></dialog>
+<div id="toast" role="alert" hidden></div>
+<input type="file" id="pickzip" accept=".zip,application/zip" hidden>
+<input type="file" id="pickf" multiple hidden>
+<script src="vendor/fflate.js"></script>
+<script src="vendor/cm/codemirror.js"></script>
+<script src="vendor/cm/stex.js"></script>
+<script src="vendor/cm/matchbrackets.js"></script>
+<script src="vendor/cm/closebrackets.js"></script>
+<script src="vendor/cm/searchcursor.js"></script>
+<script src="vendor/cm/dialog.js"></script>
+<script src="vendor/cm/search.js"></script>
+<script src="vendor/cm/comment.js"></script>
+<script src="vendor/cm/show-hint.js"></script>
+<script src="vendor/cm/active-line.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
